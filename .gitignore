@@ -1,0 +1,29 @@
+# OS metadata
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# Editor temporary and swap files
+*.swp
+*.swo
+*~
+
+# Local Packet Tracer labs, backups, and potentially populated configs
+*.pkt
+*.pka
+*.cfg
+*.bak
+*.env
+*.key
+*.pem
+*client_working*
+*_populated*
+*.tmp
+*.log
+
+# Explicitly keep sanitized portfolio assets tracked
+!README.md
+!configs/*.txt
+!docs/*.md
+!images/README.md
+!images/*.png

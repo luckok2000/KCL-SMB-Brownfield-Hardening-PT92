@@ -1,0 +1,417 @@
+! ======================================================================
+! KCL TECHNOLOGIES -- GOLDEN ROUTER BASELINE TEMPLATE
+! File:            Edge-R1_Golden_Baseline.txt
+! Target Hardware: Cisco ISR4331 (IOS-XE / Lab IOS 15.4)
+! Alternate Lab:   Cisco 2911 (replace Gig0/0/0 -> Gig0/0,
+!                  Gig0/0/1 -> Gig0/1, c4300 -> c2900)
+! Environments:    Cisco Packet Tracer 9.2.0 & Real Cisco IOS / IOS-XE
+!
+! BITWARDEN SECRET HYGIENE REMINDER:
+! - NEVER deploy this template with reused or default passwords, keys,
+!   or SNMP community strings.
+! - Generate UNIQUE per-client secrets in Bitwarden BEFORE pasting.
+! - Store all client secrets in the client's dedicated Bitwarden folder.
+! - Verify ZERO <PLACEHOLDER> tokens remain before deployment:
+!   grep -E '<[A-Z0-9_]+>' <this_working_file>
+!
+! PACKET TRACER 9.2.0 VERIFIED NOTES:
+! - Enable securityk9 and reload BEFORE pasting ZPF commands (Pre-Step).
+! - ISR4331 IOS 15.4 ignores legacy "radius-server host" one-liners;
+!   this baseline uses the modern "radius server" stanza instead.
+! - ISR4331 rejects "ip radius source-interface" on dot1q subinterfaces
+!   in PT 9.2.0 (commented out below; enable on real IOS/IOS-XE).
+! - ISR4331 rejects "zone-member security" on dot1q subinterfaces in
+!   PT 9.2.0 (inbound ACLs enforce subinterface filtering in PT 9.2.0;
+!   apply zone-member security on subinterfaces on real IOS/IOS-XE).
+! - ZPF class class-default uses plain "drop" (PT 9.2.0 may reject
+!   "drop log"). Real IOS/IOS-XE should change "drop" to "drop log".
+! - PT 9.2.0 Server-PT AAA uses RADIUS UDP port 1645 by default.
+! - If "crypto key generate rsa general-keys modulus 2048" is rejected,
+!   run "crypto key generate rsa" and enter 2048 at the prompt.
+! - "copy running-config tftp:" requires interactive prompts in PT 9.2.0
+!   (no inline tftp:// URL).
+! - Control-plane traffic originated by this router (RADIUS, Syslog,
+!   NTP, TFTP) uses the IOS self zone.
+!
+! REAL-IOS / IOS-XE PRODUCTION CAVEATS:
+! - Run "reload in 15" before remote AAA/SSH/ZPF edits; run
+!   "reload cancel" once SSH access is confirmed.
+! - Add ISP default route and NAT/PAT overload (commented in Section 2).
+! - IOS-XE 16.9+/17.x uses Smart Licensing; verify securityk9 with
+!   "show version" and "show license status".
+! - Use RADIUS UDP 1812/1813 and uncomment "ip radius source-interface"
+!   plus "aaa group server radius" as required by your IAM platform.
+! - Replace SNMPv2c RO community with SNMPv3 authPriv (SHA-256 + AES).
+! - Replace TFTP backups with encrypted SCP/SFTP over SSH.
+! - Harden the self zone and add Control Plane Policing (CoPP) as
+!   appropriate for production exposure.
+! - Configure local timezone and "service timestamps log datetime msec
+!   localtime show-timezone" for SOC log correlation.
+! ======================================================================
+
+! ======================================================================
+! PRE-STEP (PRIVILEGED EXEC): ENABLE SECURITYK9 LICENSE (IF MISSING)
+! Run this block ONLY if "show version" does not list securityk9 active.
+! Wait for router reload to finish before pasting the Main Config Block.
+! ======================================================================
+! configure terminal
+! license boot module c4300 technology-package securityk9
+! end
+! write memory
+! reload
+! (PT 9.2.0 note: enter "yes" if prompted to accept the EULA.)
+
+! ======================================================================
+! MAIN CONFIGURATION BLOCK (ZERO-PROMPT -- PASTE IN configure terminal)
+! ======================================================================
+
+! --- Section 1: Base Identity & Plane Hardening ---
+hostname <RTR_HOSTNAME>
+no ip domain-lookup
+service password-encryption
+no ip http server
+no ip http secure-server
+enable secret <ENABLE_SECRET>
+username <LOCAL_ADMIN_USER> privilege 15 secret <LOCAL_ADMIN_SECRET>
+ip domain-name <CLIENT_DOMAIN>
+
+! --- Section 2: ROAS Subinterfaces & WAN Edge ---
+interface GigabitEthernet0/0/0
+ description TRUNK-TO-<SW_HOSTNAME>
+ no ip address
+ no shutdown
+ exit
+
+interface GigabitEthernet0/0/0.<VLAN_STAFF_ID>
+ description STAFF-VLAN<VLAN_STAFF_ID>-GW
+ encapsulation dot1Q <VLAN_STAFF_ID>
+ ip address <STAFF_GW_IP> <STAFF_MASK>
+ exit
+
+interface GigabitEthernet0/0/0.<VLAN_SERVERS_ID>
+ description SERVERS-VLAN<VLAN_SERVERS_ID>-GW
+ encapsulation dot1Q <VLAN_SERVERS_ID>
+ ip address <SERVERS_GW_IP> <SERVERS_MASK>
+ exit
+
+interface GigabitEthernet0/0/0.<VLAN_MGMT_ID>
+ description MGMT-VLAN<VLAN_MGMT_ID>-GW
+ encapsulation dot1Q <VLAN_MGMT_ID>
+ ip address <MGMT_GW_IP> <MGMT_MASK>
+ exit
+
+interface GigabitEthernet0/0/0.<VLAN_GUEST_ID>
+ description GUEST-WIFI-VLAN<VLAN_GUEST_ID>-GW
+ encapsulation dot1Q <VLAN_GUEST_ID>
+ ip address <GUEST_GW_IP> <GUEST_MASK>
+ exit
+
+interface GigabitEthernet0/0/0.<VLAN_LEGACY_ID>
+ description LEGACY-ISOL-VLAN<VLAN_LEGACY_ID>-GW
+ encapsulation dot1Q <VLAN_LEGACY_ID>
+ ip address <LEGACY_GW_IP> <LEGACY_MASK>
+ exit
+
+interface GigabitEthernet0/0/1
+ description WAN-ISP-UPLINK
+ ip address <WAN_IP> <WAN_MASK>
+ no shutdown
+ exit
+
+! Real-IOS Production Only: Uncomment and adapt ISP default route + NAT/PAT.
+! ip route 0.0.0.0 0.0.0.0 <ISP_GATEWAY_IP>
+! ip access-list standard ACL-NAT-OUTBOUND
+!  permit <STAFF_SUBNET> <STAFF_WILDCARD>
+!  permit <SERVERS_SUBNET> <SERVERS_WILDCARD>
+!  permit <MGMT_SUBNET> <MGMT_WILDCARD>
+!  permit <GUEST_SUBNET> <GUEST_WILDCARD>
+!  exit
+! interface GigabitEthernet0/0/0.<VLAN_STAFF_ID>
+!  ip nat inside
+!  exit
+! interface GigabitEthernet0/0/0.<VLAN_SERVERS_ID>
+!  ip nat inside
+!  exit
+! interface GigabitEthernet0/0/0.<VLAN_MGMT_ID>
+!  ip nat inside
+!  exit
+! interface GigabitEthernet0/0/0.<VLAN_GUEST_ID>
+!  ip nat inside
+!  exit
+! interface GigabitEthernet0/0/1
+!  ip nat outside
+!  exit
+! ip nat inside source list ACL-NAT-OUTBOUND interface GigabitEthernet0/0/1 overload
+
+! --- Section 3: Guest Wi-Fi DHCP Pool & Excluded Addresses ---
+ip dhcp excluded-address <GUEST_DHCP_EXCL_START> <GUEST_DHCP_EXCL_END>
+ip dhcp pool GUEST-WIFI-POOL
+ network <GUEST_SUBNET> <GUEST_MASK>
+ default-router <GUEST_GW_IP>
+ dns-server <GUEST_DNS_IP>
+ exit
+
+! --- Section 4: Inbound Containment ACLs (Legacy & Guest) ---
+! PT 9.2.0 Note: These inbound ACLs enforce subinterface isolation on
+! ISR4331 in PT 9.2.0 because dot1q zone-member security is rejected.
+ip access-list extended ACL-LEGACY-ISOL-IN
+ 10 permit tcp <LEGACY_SUBNET> <LEGACY_WILDCARD> <STAFF_SUBNET> <STAFF_WILDCARD> established
+ 20 permit tcp <LEGACY_SUBNET> <LEGACY_WILDCARD> host <ADMIN_PC_IP> established
+ 30 permit icmp <LEGACY_SUBNET> <LEGACY_WILDCARD> host <ADMIN_PC_IP> echo-reply
+ 40 deny ip any any log
+ exit
+
+interface GigabitEthernet0/0/0.<VLAN_LEGACY_ID>
+ ip access-group ACL-LEGACY-ISOL-IN in
+ exit
+
+ip access-list extended ACL-GUEST-IN
+ 10 permit udp any any eq bootps
+ 20 deny ip <GUEST_SUBNET> <GUEST_WILDCARD> 10.0.0.0 0.255.255.255 log
+ 30 deny ip <GUEST_SUBNET> <GUEST_WILDCARD> 172.16.0.0 0.15.255.255 log
+ 40 deny ip <GUEST_SUBNET> <GUEST_WILDCARD> 192.168.0.0 0.0.255.255 log
+ 50 permit ip <GUEST_SUBNET> <GUEST_WILDCARD> any
+ exit
+
+interface GigabitEthernet0/0/0.<VLAN_GUEST_ID>
+ ip access-group ACL-GUEST-IN in
+ exit
+
+! --- Section 5: Zone-Based Policy Firewall (securityk9 ZPF) ---
+! 6 Zones: ZONE-STAFF, ZONE-SERVERS, ZONE-MGMT, ZONE-GUEST,
+!          ZONE-LEGACY, ZONE-WAN.
+! Unidirectional zone-pairs enforce least privilege.
+! ZONE-LEGACY has ZERO outbound zone-pairs (100% blocked from initiating).
+! ZONE-WAN and ZONE-GUEST have ZERO inbound pairs to internal zones.
+
+ip access-list extended ACL-ZPF-STAFF-SERVERS
+ permit tcp <STAFF_SUBNET> <STAFF_WILDCARD> host <APP_SERVER_IP> eq 80
+ permit tcp <STAFF_SUBNET> <STAFF_WILDCARD> host <APP_SERVER_IP> eq 443
+ permit icmp <STAFF_SUBNET> <STAFF_WILDCARD> host <APP_SERVER_IP>
+ exit
+
+ip access-list extended ACL-ZPF-STAFF-LEGACY
+ permit tcp <STAFF_SUBNET> <STAFF_WILDCARD> host <LEGACY_HOST_IP> eq <LEGACY_APP_PORT>
+ permit tcp <STAFF_SUBNET> <STAFF_WILDCARD> host <LEGACY_PRINTER_IP> eq 80
+ permit tcp <STAFF_SUBNET> <STAFF_WILDCARD> host <LEGACY_PRINTER_IP> eq 9100
+ exit
+
+ip access-list extended ACL-ZPF-STAFF-WAN
+ permit tcp <STAFF_SUBNET> <STAFF_WILDCARD> any eq 80
+ permit tcp <STAFF_SUBNET> <STAFF_WILDCARD> any eq 443
+ permit udp <STAFF_SUBNET> <STAFF_WILDCARD> any eq 53
+ permit icmp <STAFF_SUBNET> <STAFF_WILDCARD> any
+ exit
+
+ip access-list extended ACL-ZPF-GUEST-WAN
+ permit tcp <GUEST_SUBNET> <GUEST_WILDCARD> any eq 80
+ permit tcp <GUEST_SUBNET> <GUEST_WILDCARD> any eq 443
+ permit udp <GUEST_SUBNET> <GUEST_WILDCARD> any eq 53
+ permit icmp <GUEST_SUBNET> <GUEST_WILDCARD> any
+ exit
+
+ip access-list extended ACL-ZPF-MGMT-ALL
+ permit tcp <MGMT_SUBNET> <MGMT_WILDCARD> any
+ permit udp <MGMT_SUBNET> <MGMT_WILDCARD> any
+ permit icmp <MGMT_SUBNET> <MGMT_WILDCARD> any
+ exit
+
+class-map type inspect match-all CM-STAFF-SERVERS
+ match access-group name ACL-ZPF-STAFF-SERVERS
+ exit
+class-map type inspect match-all CM-STAFF-LEGACY
+ match access-group name ACL-ZPF-STAFF-LEGACY
+ exit
+class-map type inspect match-all CM-STAFF-WAN
+ match access-group name ACL-ZPF-STAFF-WAN
+ exit
+class-map type inspect match-all CM-GUEST-WAN
+ match access-group name ACL-ZPF-GUEST-WAN
+ exit
+class-map type inspect match-all CM-MGMT-ALL
+ match access-group name ACL-ZPF-MGMT-ALL
+ exit
+
+! PT 9.2.0 Note: Use plain "drop" under class class-default.
+! Real-IOS Note: Change "drop" to "drop log" to log ZPF drops to Syslog.
+policy-map type inspect PM-STAFF-SERVERS
+ class type inspect CM-STAFF-SERVERS
+  inspect
+  exit
+ class class-default
+  drop
+  exit
+ exit
+
+policy-map type inspect PM-STAFF-LEGACY
+ class type inspect CM-STAFF-LEGACY
+  inspect
+  exit
+ class class-default
+  drop
+  exit
+ exit
+
+policy-map type inspect PM-STAFF-WAN
+ class type inspect CM-STAFF-WAN
+  inspect
+  exit
+ class class-default
+  drop
+  exit
+ exit
+
+policy-map type inspect PM-GUEST-WAN
+ class type inspect CM-GUEST-WAN
+  inspect
+  exit
+ class class-default
+  drop
+  exit
+ exit
+
+policy-map type inspect PM-MGMT-ALL
+ class type inspect CM-MGMT-ALL
+  inspect
+  exit
+ class class-default
+  drop
+  exit
+ exit
+
+zone security ZONE-STAFF
+ exit
+zone security ZONE-SERVERS
+ exit
+zone security ZONE-MGMT
+ exit
+zone security ZONE-GUEST
+ exit
+zone security ZONE-LEGACY
+ exit
+zone security ZONE-WAN
+ exit
+
+! PT 9.2.0 Caveat: ISR4331 rejects "zone-member security" on dot1q
+! subinterfaces in PT 9.2.0. Skip the five subinterface zone-member lines
+! in PT 9.2.0 and rely on the Section 4 inbound ACLs (ACL-LEGACY-ISOL-IN
+! and ACL-GUEST-IN) for subinterface policy enforcement.
+! Real IOS/IOS-XE: Apply all six interface zone-member bindings below.
+interface GigabitEthernet0/0/0.<VLAN_STAFF_ID>
+ zone-member security ZONE-STAFF
+ exit
+interface GigabitEthernet0/0/0.<VLAN_SERVERS_ID>
+ zone-member security ZONE-SERVERS
+ exit
+interface GigabitEthernet0/0/0.<VLAN_MGMT_ID>
+ zone-member security ZONE-MGMT
+ exit
+interface GigabitEthernet0/0/0.<VLAN_GUEST_ID>
+ zone-member security ZONE-GUEST
+ exit
+interface GigabitEthernet0/0/0.<VLAN_LEGACY_ID>
+ zone-member security ZONE-LEGACY
+ exit
+interface GigabitEthernet0/0/1
+ zone-member security ZONE-WAN
+ exit
+
+zone-pair security ZP-STAFF-SERVERS source ZONE-STAFF destination ZONE-SERVERS
+ service-policy type inspect PM-STAFF-SERVERS
+ exit
+zone-pair security ZP-STAFF-LEGACY source ZONE-STAFF destination ZONE-LEGACY
+ service-policy type inspect PM-STAFF-LEGACY
+ exit
+zone-pair security ZP-STAFF-WAN source ZONE-STAFF destination ZONE-WAN
+ service-policy type inspect PM-STAFF-WAN
+ exit
+zone-pair security ZP-GUEST-WAN source ZONE-GUEST destination ZONE-WAN
+ service-policy type inspect PM-GUEST-WAN
+ exit
+zone-pair security ZP-MGMT-SERVERS source ZONE-MGMT destination ZONE-SERVERS
+ service-policy type inspect PM-MGMT-ALL
+ exit
+zone-pair security ZP-MGMT-LEGACY source ZONE-MGMT destination ZONE-LEGACY
+ service-policy type inspect PM-MGMT-ALL
+ exit
+zone-pair security ZP-MGMT-STAFF source ZONE-MGMT destination ZONE-STAFF
+ service-policy type inspect PM-MGMT-ALL
+ exit
+zone-pair security ZP-MGMT-WAN source ZONE-MGMT destination ZONE-WAN
+ service-policy type inspect PM-MGMT-ALL
+ exit
+
+! --- Section 6: SSHv2 (2048-bit RSA), AAA/RADIUS + Local Fallback, MOTD ---
+! PT 9.2.0 Note: If the one-line RSA command errors, run
+! "crypto key generate rsa" interactively and enter 2048 at the prompt.
+crypto key generate rsa general-keys modulus 2048
+ip ssh version 2
+
+aaa new-model
+! ISR4331 IOS 15.4 Note: Legacy "radius-server host" one-liner is ignored.
+! Use the modern "radius server" block below (UDP 1645 PT / 1812 real IOS).
+radius server RAD-SRV-1
+ address ipv4 <AAA_SERVER_IP> auth-port <RADIUS_AUTH_PORT>
+ key <RADIUS_SHARED_SECRET>
+ exit
+! PT 9.2.0 Note: ISR4331 rejects "ip radius source-interface" on dot1q
+! subinterfaces in PT 9.2.0. Uncomment on real IOS/IOS-XE so RADIUS
+! requests always match the registered client IP on the AAA server.
+! ip radius source-interface GigabitEthernet0/0/0.<VLAN_SERVERS_ID>
+aaa authentication login default group radius local
+aaa authentication login CONSOLE-LOCAL local
+
+ip access-list standard ACL-SSH-MGMT
+ permit host <ADMIN_PC_IP>
+ exit
+
+line console 0
+ login authentication CONSOLE-LOCAL
+ exec-timeout 5 0
+ logging synchronous
+ exit
+
+line vty 0 4
+ access-class ACL-SSH-MGMT in
+ transport input ssh
+ exec-timeout 5 0
+ logging synchronous
+ exit
+
+banner motd #
+AUTHORIZED ACCESS ONLY - <CLIENT_NAME> (MANAGED BY KCL TECHNOLOGIES).
+All access and activity are logged and monitored. Disconnect immediately if unauthorized.
+#
+
+! --- Section 7: NTP (msec Timestamps), Syslog & ACL-Locked RO SNMP ---
+service timestamps log datetime msec
+service timestamps debug datetime msec
+ntp server <NTP_SERVER_IP>
+
+logging buffered 16384
+logging source-interface GigabitEthernet0/0/0.<VLAN_SERVERS_ID>
+logging trap informational
+logging host <SYSLOG_SERVER_IP>
+
+ip access-list standard ACL-SNMP-POLL
+ permit host <ADMIN_PC_IP>
+ exit
+! Real-IOS Note: Disable SNMPv2c and configure SNMPv3 authPriv instead.
+snmp-server community <SNMP_RO_COMMUNITY> RO ACL-SNMP-POLL
+
+end
+
+! ======================================================================
+! POST-STEP (PRIVILEGED EXEC): SAVE STARTUP CONFIG & OFF-BOX BACKUP
+! PT 9.2.0 Note: "copy running-config tftp:" requires interactive prompts
+! (inline tftp:// URLs are rejected).
+! Real-IOS Note: Replace TFTP with SCP/SFTP over SSH in production.
+! ======================================================================
+! copy running-config startup-config
+!
+! Interactive TFTP backup (PT 9.2.0):
+!   copy running-config tftp:
+!   Address or name of remote host []? <TFTP_SERVER_IP>
+!   Destination filename? <CLIENT_CODE>-<RTR_HOSTNAME>-BAK.cfg
+!
+! Remember to confirm Bitwarden holds all unique secrets for <CLIENT_NAME>.

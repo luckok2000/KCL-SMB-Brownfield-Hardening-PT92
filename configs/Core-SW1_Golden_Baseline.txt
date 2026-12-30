@@ -1,0 +1,224 @@
+! ======================================================================
+! KCL TECHNOLOGIES -- GOLDEN SWITCH BASELINE TEMPLATE
+! File:            Core-SW1_Golden_Baseline.txt
+! Target Hardware: Cisco Catalyst 2960-24TT (IOS)
+! Environments:    Cisco Packet Tracer 9.2.0 & Real Cisco IOS
+!
+! BITWARDEN SECRET HYGIENE REMINDER:
+! - NEVER deploy this template with reused or default passwords, keys,
+!   or SNMP community strings.
+! - Generate UNIQUE per-client secrets in Bitwarden BEFORE pasting.
+! - Store all client secrets in the client's dedicated Bitwarden folder.
+! - Verify ZERO <PLACEHOLDER> tokens remain before deployment:
+!   grep -E '<[A-Z0-9_]+>' <this_working_file>
+!
+! PACKET TRACER 9.2.0 VERIFIED NOTES:
+! - Catalyst 2960-24TT rejects "no ip http server" and
+!   "no ip http secure-server" in PT 9.2.0 (commented out below;
+!   uncomment on real IOS switches).
+! - "switchport trunk encapsulation dot1q" is intentionally omitted
+!   because Catalyst 2960-24TT supports 802.1Q natively and rejects it.
+! - "no ip dhcp snooping information option" prevents Option 82 drops
+!   between this switch and the router DHCP pool (especially VLAN 40).
+! - PT 9.2.0 Server-PT AAA uses RADIUS UDP port 1645 by default.
+! - If "crypto key generate rsa general-keys modulus 2048" is rejected,
+!   run "crypto key generate rsa" and enter 2048 at the prompt.
+! - "copy running-config tftp:" requires interactive prompts in PT 9.2.0
+!   (no inline tftp:// URL).
+!
+! REAL-IOS PRODUCTION CAVEATS:
+! - Run "reload in 15" before remote AAA/SSH edits; run "reload cancel"
+!   once SSH access is confirmed.
+! - Uncomment "no ip http server" and "no ip http secure-server".
+! - On uplink trunk, consider adding "switchport nonegotiate" and
+!   assigning a dedicated unused native VLAN (not VLAN 1).
+! - On edge access ports, enable STP PortFast + BPDU Guard and
+!   evaluate Dynamic ARP Inspection (DAI) with DHCP snooping bindings.
+! - Replace legacy "radius-server host" with modern "radius server"
+!   stanza using UDP 1812/1813 and add
+!   "ip radius source-interface Vlan <VLAN_MGMT_ID>".
+! - Replace SNMPv2c RO community with SNMPv3 authPriv (SHA-256 + AES).
+! - Replace TFTP backups with encrypted SCP/SFTP over SSH.
+! - Configure local timezone and "service timestamps log datetime msec
+!   localtime show-timezone" for SOC log correlation.
+! ======================================================================
+
+! ======================================================================
+! MAIN CONFIGURATION BLOCK (ZERO-PROMPT -- PASTE IN configure terminal)
+! ======================================================================
+
+! --- Section 1: Base Identity & Plane Hardening ---
+hostname <SW_HOSTNAME>
+no ip domain-lookup
+service password-encryption
+! PT 9.2.0 Note: Catalyst 2960-24TT rejects both HTTP commands below.
+! Real-IOS Note: Uncomment both lines on production Catalyst switches.
+! no ip http server
+! no ip http secure-server
+enable secret <ENABLE_SECRET>
+username <LOCAL_ADMIN_USER> privilege 15 secret <LOCAL_ADMIN_SECRET>
+ip domain-name <CLIENT_DOMAIN>
+
+! --- Section 2: VLANs & Unused Parking VLAN ---
+vlan <VLAN_STAFF_ID>
+ name STAFF
+ exit
+vlan <VLAN_SERVERS_ID>
+ name SERVERS
+ exit
+vlan <VLAN_MGMT_ID>
+ name MGMT
+ exit
+vlan <VLAN_GUEST_ID>
+ name GUEST-WIFI
+ exit
+vlan <VLAN_LEGACY_ID>
+ name LEGACY-ISOL
+ exit
+vlan <VLAN_PARKING_ID>
+ name PARKING-UNUSED
+ exit
+
+! --- Section 3: Disable VLAN 1, Configure MGMT SVI & Default Gateway ---
+interface Vlan 1
+ no ip address
+ shutdown
+ exit
+
+interface Vlan <VLAN_MGMT_ID>
+ description KCL-MGMT-SVI-VLAN<VLAN_MGMT_ID>
+ ip address <SW_MGMT_IP> <MGMT_MASK>
+ no shutdown
+ exit
+
+ip default-gateway <MGMT_GW_IP>
+
+! --- Section 4: Access Ports, Legacy Port-Security, Trunk & Parking ---
+interface <SW_PORT_MGMT>
+ description KCL-ADMIN-PC-MGMT
+ switchport mode access
+ switchport access vlan <VLAN_MGMT_ID>
+ exit
+
+interface range <SW_PORTS_STAFF>
+ description STAFF-LAN-VLAN<VLAN_STAFF_ID>
+ switchport mode access
+ switchport access vlan <VLAN_STAFF_ID>
+ exit
+
+interface range <SW_PORTS_SERVERS>
+ description SERVERS-VLAN<VLAN_SERVERS_ID>
+ switchport mode access
+ switchport access vlan <VLAN_SERVERS_ID>
+ exit
+
+interface range <SW_PORTS_LEGACY>
+ description LEGACY-ISOL-VLAN<VLAN_LEGACY_ID>
+ switchport mode access
+ switchport access vlan <VLAN_LEGACY_ID>
+ switchport port-security
+ switchport port-security maximum 1
+ switchport port-security mac-address sticky
+ switchport port-security violation restrict
+ exit
+
+interface <SW_PORT_GUEST_AP>
+ description GUEST-AP-VLAN<VLAN_GUEST_ID>
+ switchport mode access
+ switchport access vlan <VLAN_GUEST_ID>
+ ip dhcp snooping limit rate 15
+ exit
+
+! Uplink Trunk to Edge Router (VLAN <VLAN_PARKING_ID> excluded from trunk)
+! Note: switchport trunk encapsulation dot1q omitted on 2960-24TT.
+! Real-IOS Note: Add "switchport nonegotiate" and a dedicated native VLAN.
+interface <SW_UPLINK_PORT>
+ description TRUNK-TO-<RTR_HOSTNAME>
+ switchport mode trunk
+ switchport trunk allowed vlan <VLAN_STAFF_ID>,<VLAN_SERVERS_ID>,<VLAN_MGMT_ID>,<VLAN_GUEST_ID>,<VLAN_LEGACY_ID>
+ ip dhcp snooping trust
+ exit
+
+! Unused Ports: Parked in Dead VLAN and Administratively Shut Down
+interface range <SW_PORTS_UNUSED>
+ description UNUSED-PARKED-VLAN<VLAN_PARKING_ID>
+ switchport mode access
+ switchport access vlan <VLAN_PARKING_ID>
+ shutdown
+ exit
+
+! --- Section 5: DHCP Snooping (Trusting Uplink Only) ---
+! PT 9.2.0 & Real-IOS Note: "no ip dhcp snooping information option"
+! prevents Option 82 drops on VLAN 40 when the upstream router DHCP
+! server rejects relayed packets carrying Option 82 with giaddr 0.0.0.0.
+ip dhcp snooping
+ip dhcp snooping vlan <VLAN_STAFF_ID>,<VLAN_SERVERS_ID>,<VLAN_MGMT_ID>,<VLAN_GUEST_ID>,<VLAN_LEGACY_ID>
+no ip dhcp snooping information option
+
+! --- Section 6: SSHv2 (2048-bit RSA), AAA/RADIUS + Local Fallback, MOTD ---
+! PT 9.2.0 Note: If the one-line RSA command errors, run
+! "crypto key generate rsa" interactively and enter 2048 at the prompt.
+crypto key generate rsa general-keys modulus 2048
+ip ssh version 2
+
+aaa new-model
+! Real-IOS Note: Replace legacy radius-server host with modern
+! "radius server RAD-SRV-1" stanza using auth-port 1812 acct-port 1813
+! and add "ip radius source-interface Vlan <VLAN_MGMT_ID>".
+radius-server host <AAA_SERVER_IP> auth-port <RADIUS_AUTH_PORT> key <RADIUS_SHARED_SECRET>
+aaa authentication login default group radius local
+aaa authentication login CONSOLE-LOCAL local
+
+ip access-list standard ACL-SSH-MGMT
+ permit host <ADMIN_PC_IP>
+ exit
+
+line console 0
+ login authentication CONSOLE-LOCAL
+ exec-timeout 5 0
+ logging synchronous
+ exit
+
+line vty 0 15
+ access-class ACL-SSH-MGMT in
+ transport input ssh
+ exec-timeout 5 0
+ logging synchronous
+ exit
+
+banner motd #
+AUTHORIZED ACCESS ONLY - <CLIENT_NAME> (MANAGED BY KCL TECHNOLOGIES).
+All access and activity are logged and monitored. Disconnect immediately if unauthorized.
+#
+
+! --- Section 7: NTP, Syslog & ACL-Locked RO SNMP ---
+service timestamps log datetime msec
+ntp server <NTP_SERVER_IP>
+
+logging buffered 16384
+logging source-interface Vlan <VLAN_MGMT_ID>
+logging trap informational
+logging host <SYSLOG_SERVER_IP>
+
+ip access-list standard ACL-SNMP-POLL
+ permit host <ADMIN_PC_IP>
+ exit
+! Real-IOS Note: Disable SNMPv2c and configure SNMPv3 authPriv instead.
+snmp-server community <SNMP_RO_COMMUNITY> RO ACL-SNMP-POLL
+
+end
+
+! ======================================================================
+! POST-STEP (PRIVILEGED EXEC): SAVE STARTUP CONFIG & OFF-BOX BACKUP
+! PT 9.2.0 Note: "copy running-config tftp:" requires interactive prompts
+! (inline tftp:// URLs are rejected).
+! Real-IOS Note: Replace TFTP with SCP/SFTP over SSH in production.
+! ======================================================================
+! copy running-config startup-config
+!
+! Interactive TFTP backup (PT 9.2.0):
+!   copy running-config tftp:
+!   Address or name of remote host []? <TFTP_SERVER_IP>
+!   Destination filename? <CLIENT_CODE>-<SW_HOSTNAME>-BAK.cfg
+!
+! Remember to confirm Bitwarden holds all unique secrets for <CLIENT_NAME>.
