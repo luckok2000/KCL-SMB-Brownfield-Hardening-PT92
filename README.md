@@ -35,7 +35,20 @@ This portfolio project demonstrates a **brownfield SMB office upgrade** built in
 | Layer 2 Port Hygiene | Open unused switch jacks | Unused ports shut down in `VLAN 999`, sticky/restrict port-security on legacy ports |
 | Visibility & Recovery | No central logs, no backups | NTP (`msec` timestamps), Syslog UDP 514, ACL-locked RO SNMP, off-box TFTP backups |
 
-*(Drop exported screenshots into `images/` matching the paths above; see [`images/README.md`](images/README.md).)*
+### Additional Site & Security Verification Screenshots
+
+#### SMB Restaurant Site Floor Plan
+![SMB Restaurant Site Floor Plan](images/03_restaurant_floorplan.png)
+
+#### Wireless Guest and POS AP Segmentation View
+![Wireless Guest and POS AP Segmentation View](images/04_wireless_segmentation_view.png)
+
+#### Bitwarden Masked Secret Storage Verification
+![Bitwarden Masked Secret Storage Verification](images/05_bitwarden_secret_vault_masked.png)
+
+*(All secret values shown in the Bitwarden screenshot are masked; zero plaintext credentials are exposed.)*
+
+See [`images/README.md`](images/README.md) for the complete index of screenshots present in `images/`.
 
 ---
 
@@ -88,7 +101,6 @@ Building and validating this baseline directly in Cisco Packet Tracer 9.2.0 unco
 - **Negative checks (all blocked & logged):** Legacy host -> Staff/Servers/Mgmt/Guest/WAN; Guest -> internal RFC1918 subnets; Staff -> SSH on Mgmt plane; Admin PC -> Telnet to router/switch.
 - **Positive checks (all passed):** Staff -> internal app server, legacy app/print ports, and WAN; Guest -> DHCP lease + WAN web; Admin PC -> SSHv2 via RADIUS with MOTD banner; Admin PC -> ICMP echo-reply check against legacy host.
 - **Key `show` commands:** `show vlan brief`, `show interfaces trunk`, `show ip interface brief`, `show ip dhcp binding`, `show ip dhcp snooping`, `show port-security`, `show access-lists`, `show zone security`, `show zone-pair security`, `show ip ssh`, `show ntp associations`, `show logging`, `show snmp`.
-- **Optional proof screenshot:** `images/03_syslog_tftp_proof.png` (Syslog UDP 514 event stream and verified TFTP backup files).
 
 ---
 
