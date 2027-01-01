@@ -37,11 +37,11 @@ This portfolio project demonstrates a **brownfield SMB office upgrade** built in
 
 ### Additional Site & Security Verification Screenshots
 
-#### SMB Restaurant Site Floor Plan
-![SMB Restaurant Site Floor Plan](images/03_restaurant_floorplan.png)
+#### Multi-Tenant Strip Mall Campus Topology (Suite A Restaurant, Suite B Bank HA, Suite C Clinic)
+![Multi-Tenant Strip Mall Campus Topology (Suite A Restaurant, Suite B Bank HA, Suite C Clinic)](images/03_restaurant_floorplan.png)
 
-#### Wireless Guest and POS AP Segmentation View
-![Wireless Guest and POS AP Segmentation View](images/04_wireless_segmentation_view.png)
+#### Wireless Guest and POS AP Segmentation View (BEFORE: Flat Network Risk)
+![Wireless Guest and POS AP Segmentation View (BEFORE: Flat Network Risk)](images/04_wireless_segmentation_view.png)
 
 #### Bitwarden Masked Secret Storage Verification
 ![Bitwarden Masked Secret Storage Verification](images/05_bitwarden_secret_vault_masked.png)
